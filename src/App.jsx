@@ -4,12 +4,17 @@ import '@fontsource/dm-sans/400.css'
 import '@fontsource/dm-sans/700.css'
 
 function App() {
+  console.log('Giphy key:', import.meta.env.VITE_GIPHY_API_KEY)
   const API_KEY = import.meta.env.VITE_WEATHER_API_KEY
+  const GIPHY_KEY = import.meta.env.VITE_GIPHY_API_KEY
 
   const [city, setCity] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [data, setData] = useState(null)
+  const [tempGif, setTempGif] = useState('')
+  const [windGif, setWindGif] = useState('')
+  const [humidityGif, setHumidityGif] = useState('')
 
   const abortRef = useRef(null)
 
@@ -157,6 +162,52 @@ function App() {
       .join(' ')
   }
 
+  function getWeatherPrompt(type, value) {
+    const v = Number(value)
+
+    if (type === 'temp') {
+      if (v < 0) return 'blizzard snowstorm freezing'
+      if (v >= 0 && v < 10) return 'cold winter cloudy day'
+      if (v >= 10 && v < 20) return 'mild spring breeze'
+      if (v >= 20 && v <= 30) return 'warm sunny day'
+      return 'scorching hot desert sun'
+    }
+
+    if (type === 'wind') {
+      if (v >= 0 && v < 5) return 'calm peaceful nature'
+      if (v >= 5 && v < 20) return 'gentle breeze leaves'
+      if (v >= 20 && v < 40) return 'strong wind blowing'
+      if (v >= 40 && v <= 60) return 'very strong wind storm'
+      return 'extreme hurricane wind'
+    }
+
+    if (type === 'humidity') {
+      if (v >= 0 && v < 20) return 'dry desert cracked earth'
+      if (v >= 20 && v < 40) return 'dry sunny landscape'
+      if (v >= 40 && v < 60) return 'fresh comfortable weather'
+      if (v >= 60 && v <= 80) return 'humid tropical air'
+      return 'foggy misty humid'
+    }
+
+    return ''
+  }
+
+  async function fetchGif(prompt) {
+    const key = String(import.meta.env.VITE_GIPHY_API_KEY || '').trim()
+    if (!key) return ''
+
+    const url = `https://api.giphy.com/v1/gifs/search?api_key=${key}&q=${encodeURIComponent(
+      prompt
+    )}&limit=10&rating=g`
+    const res = await fetch(url)
+    const json = await res.json().catch(() => null)
+    console.log('giphy response:', json)
+    const items = Array.isArray(json?.data) ? json.data : []
+    if (!items.length) return ''
+    const pick = items[Math.floor(Math.random() * items.length)]
+    return pick?.images?.original?.url || ''
+  }
+
   async function fetchWeather(e) {
     e?.preventDefault?.()
 
@@ -220,6 +271,41 @@ function App() {
     }
   }, [data])
 
+  useEffect(() => {
+    let cancelled = false
+
+    async function run() {
+      if (!viewModel) return
+
+      setTempGif('')
+      setWindGif('')
+      setHumidityGif('')
+
+      const tempPrompt = getWeatherPrompt('temp', viewModel.temp)
+      const windPrompt = getWeatherPrompt('wind', viewModel.windKmh ?? 0)
+      const humidityPrompt = getWeatherPrompt('humidity', viewModel.humidity)
+
+      try {
+        const [t, w, h] = await Promise.all([
+          fetchGif(tempPrompt),
+          fetchGif(windPrompt),
+          fetchGif(humidityPrompt),
+        ])
+        if (cancelled) return
+        setTempGif(t)
+        setWindGif(w)
+        setHumidityGif(h)
+      } catch {
+        // ignore GIF failures
+      }
+    }
+
+    run()
+    return () => {
+      cancelled = true
+    }
+  }, [viewModel])
+
   return (
     <div style={styles.page}>
       <div style={styles.container}>
@@ -279,6 +365,76 @@ function App() {
 
               <div style={styles.temp}>{viewModel.temp}°C</div>
               <p style={styles.desc}>{viewModel.desc}</p>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr 1fr',
+                  gap: 12,
+                  marginTop: 18,
+                }}
+              >
+                {[
+                  {
+                    label: 'Temperature',
+                    value: `${viewModel.temp}°C`,
+                    gif: tempGif,
+                  },
+                  {
+                    label: 'Wind',
+                    value: `${viewModel.windKmh ?? '—'} km/h`,
+                    gif: windGif,
+                  },
+                  {
+                    label: 'Humidity',
+                    value: `${viewModel.humidity}%`,
+                    gif: humidityGif,
+                  },
+                ].map((item) => (
+                  <div
+                    key={item.label}
+                    style={{
+                      background: 'rgba(255,255,255,0.04)',
+                      border: '1px solid rgba(255,255,255,0.06)',
+                      borderRadius: 14,
+                      padding: 12,
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div style={{ width: '100%', marginBottom: 10 }}>
+                      {item.gif ? (
+                        <img
+                          src={item.gif}
+                          alt={item.label}
+                          style={{
+                            width: '100%',
+                            height: 140,
+                            objectFit: 'cover',
+                            borderRadius: 12,
+                            display: 'block',
+                          }}
+                        />
+                      ) : (
+                        <div
+                          style={{
+                            width: '100%',
+                            height: 140,
+                            objectFit: 'cover',
+                            borderRadius: 12,
+                            background: 'rgba(255,255,255,0.06)',
+                          }}
+                        />
+                      )}
+                    </div>
+                    <p style={{ ...styles.statLabel, margin: 0 }}>
+                      {item.label}
+                    </p>
+                    <p style={{ ...styles.statValue, marginBottom: 0 }}>
+                      {item.value}
+                    </p>
+                  </div>
+                ))}
+              </div>
 
               <div style={styles.statsGrid}>
                 <div style={styles.statBox}>
